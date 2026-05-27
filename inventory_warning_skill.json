@@ -1,0 +1,547 @@
+{
+  "file_name": "智能库存预警.md",
+  "document_type": "skill_md",
+  "skill_title": "智能库存预警",
+  "spec_version": "1.2.0",
+  "layout_order": [
+    "标题",
+    "术语与约定",
+    "输入参数",
+    "执行步骤",
+    "Step 1：收集数据",
+    "Step 2：诊断原因",
+    "诊断分类",
+    "Step 3：执行处理",
+    "Step 4：验证结果",
+    "异常处理",
+    "完成标准"
+  ],
+  "input_parameters": [
+    {
+      "参数": "store_id",
+      "必填": "是",
+      "说明": "门店 ID 或门店编码"
+    },
+    {
+      "参数": "store_name",
+      "必填": "是",
+      "说明": "门店名称"
+    },
+    {
+      "参数": "manager_id",
+      "必填": "是",
+      "说明": "店长 ID 或接收人 ID"
+    },
+    {
+      "参数": "trigger_time",
+      "必填": "否",
+      "说明": "定时触发时间，默认每日 09:00"
+    },
+    {
+      "参数": "sku_scope",
+      "必填": "否",
+      "说明": "巡检商品范围，默认 all"
+    },
+    {
+      "参数": "category_scope",
+      "必填": "否",
+      "说明": "巡检品类范围，如生鲜、酒水、烘焙、粮油等"
+    },
+    {
+      "参数": "warning_type",
+      "必填": "否",
+      "说明": "预警类型，如低库存、临期、需求激增、异常损耗、滞销积压"
+    },
+    {
+      "参数": "date_range",
+      "必填": "否",
+      "说明": "数据分析周期，默认最近 30 天"
+    },
+    {
+      "参数": "confidence_threshold",
+      "必填": "否",
+      "说明": "预警置信度阈值，默认 0.75（0～1，低于则倾向「观察项」而非自动建任务）"
+    }
+  ],
+  "steps": [
+    {
+      "step": "### Step 1：收集数据",
+      "description": "在按 trigger_time 触发的巡检周期内（未配置则默认每日 09:00），于向店长推送预警前，拉取与本门店相关的经营与外部数据。",
+      "actions": [
+        "收集 POS 销售数据，包含近 7 天、14 天、30 天销量、销售额、动销趋势",
+        "收集实时库存数据，包含当前库存、可售库存、安全库存、锁定库存",
+        "收集商品批次与保质期数据，包含生产日期、到期日期、剩余保质期",
+        "收集采购单、供应商到货周期、在途库存，判断补货是否来得及",
+        "收集天气、节假日、周边客流、促销活动等外部需求信号",
+        "收集历史预警与任务处理记录，用于判断是否存在重复预警或风险复发"
+      ],
+      "tool_name": "collect_inventory_context",
+      "tool_call": {
+        "tool": "collect_inventory_context",
+        "params": {
+          "store_id": "<门店ID>",
+          "store_name": "<门店名称>",
+          "manager_id": "<店长ID>",
+          "trigger_type": "scheduled",
+          "trigger_time": "09:00",
+          "date_range": "last_30_days",
+          "sku_scope": "all",
+          "data_types": [
+            "pos_sales",
+            "real_time_inventory",
+            "sku_batch",
+            "purchase_order",
+            "supplier_lead_time",
+            "in_transit_stock",
+            "weather",
+            "holiday",
+            "passenger_flow",
+            "promotion",
+            "historical_warning",
+            "task_execution_record"
+          ],
+          "category_scope": "<可选，默认全品类>",
+          "warning_type": "<可选，默认全类型>",
+          "confidence_threshold": 0.75
+        }
+      },
+      "key_outputs": [
+        "门店基础信息",
+        "近 7 / 14 / 30 天销售趋势",
+        "当前库存、可售库存、安全库存",
+        "商品批次与保质期信息",
+        "采购单、在途库存、供应商到货周期",
+        "天气、节假日、客流、促销等外部需求信号",
+        "历史预警记录和任务处理记录"
+      ]
+    },
+    {
+      "step": "### Step 2：诊断原因",
+      "description": "基于 Step 1 收集到的数据进行自动化分析，定位库存预警的根因，并判断是否需要生成任务。",
+      "actions": [
+        "计算当前库存比例、安全库存差值、库存可售天数",
+        "判断当前库存是否低于安全库存线",
+        "判断库存可售天数是否小于供应商到货周期",
+        "判断商品保质期消耗是否超过临期阈值",
+        "判断天气、节假日、促销、客流是否导致需求激增",
+        "判断系统库存与实物库存是否存在异常差异",
+        "判断是否存在库存高、销量低、周转慢的滞销积压问题",
+        "交叉比对知识库 SOP 与历史处理案例，匹配相似库存异常场景",
+        "输出风险根因、风险等级、风险分和是否需要创建任务"
+      ],
+      "tool_name": "diagnose_inventory_warning",
+      "tool_call": {
+        "tool": "diagnose_inventory_warning",
+        "params": {
+          "store_id": "<门店ID>",
+          "sales_data": "<POS销售数据>",
+          "inventory_data": "<实时库存数据>",
+          "batch_data": "<商品批次与保质期数据>",
+          "purchase_data": "<采购单与在途库存数据>",
+          "external_signals": {
+            "weather": "<天气数据>",
+            "holiday": "<节假日数据>",
+            "passenger_flow": "<周边客流数据>",
+            "promotion": "<促销活动数据>"
+          },
+          "rag_sources": [
+            "replenishment_sop",
+            "near_expiry_handling_rule",
+            "inventory_loss_checklist",
+            "supplier_policy",
+            "promotion_policy",
+            "store_operation_sop"
+          ],
+          "risk_types": [
+            "low_stock",
+            "stockout_forecast",
+            "near_expiry",
+            "demand_surge",
+            "abnormal_loss",
+            "overstock"
+          ],
+          "thresholds": {
+            "low_stock_ratio": 0.2,
+            "sellable_days_less_than_supplier_lead_time": true,
+            "near_expiry_ratio": 0.8,
+            "demand_surge_ratio": 0.2,
+            "stock_difference_ratio": 0.08,
+            "overstock_turnover_days": 30
+          },
+          "confidence_threshold": 0.75
+        }
+      },
+      "diagnosis_classification": [
+        {
+          "根因类别": "安全库存不足",
+          "典型表现": "当前库存低于安全库存线，库存比例小于 20%",
+          "置信度要求": "≥ 80%"
+        },
+        {
+          "根因类别": "断货风险",
+          "典型表现": "可售天数小于供应商到货周期",
+          "置信度要求": "≥ 85%"
+        },
+        {
+          "根因类别": "临期风险",
+          "典型表现": "商品保质期消耗超过 80%，且库存仍较高",
+          "置信度要求": "≥ 80%"
+        },
+        {
+          "根因类别": "需求激增",
+          "典型表现": "天气、节假日、促销、客流导致预计需求上涨超过 20%",
+          "置信度要求": "≥ 70%"
+        },
+        {
+          "根因类别": "异常损耗",
+          "典型表现": "系统库存与实物库存差异超过 8%",
+          "置信度要求": "≥ 75%"
+        },
+        {
+          "根因类别": "滞销积压",
+          "典型表现": "库存高、销量低，周转天数超过 30 天",
+          "置信度要求": "≥ 70%"
+        },
+        {
+          "根因类别": "供应延迟",
+          "典型表现": "供应商预计到货时间晚于当前库存可售天数",
+          "置信度要求": "≥ 75%"
+        },
+        {
+          "根因类别": "重复预警",
+          "典型表现": "同一 SKU 在 48 小时内多次触发同类风险",
+          "置信度要求": "≥ 70%"
+        }
+      ],
+      "key_outputs": [
+        "风险 SKU 列表",
+        "风险根因",
+        "风险类型",
+        "风险等级 P0 / P1 / P2 / P3",
+        "风险分 Risk Score",
+        "触发原因与关键证据",
+        "匹配到的 SOP 或历史案例",
+        "是否建议创建火速任务卡片",
+        "每条风险上的模型/规则置信度，及与 confidence_threshold 比较后的处置建议（自动建任务/仅观察）"
+      ],
+      "thresholds_field_note": "sellable_days_less_than_supplier_lead_time 为布尔开关：true 启用可售天数与供应商到货周期比较；false 跳过该校验。"
+    },
+    {
+      "step": "### Step 3：执行处理",
+      "description": "根据诊断结果选择对应的库存处理方案，并生成可执行的火速任务卡片。系统只生成建议和任务草稿；涉及采购、调拨、促销、盘点等高影响动作时，需要店长确认后再派发。",
+      "resolution_rules": [
+        {
+          "problem_type": "安全库存不足问题",
+          "actions": [
+            "立即创建补货任务",
+            "根据近 7 / 14 / 30 天销量预测建议补货量",
+            "若供应商到货周期过长，建议从大仓或周边门店调拨",
+            "对高优先级 SKU 标记为加急采购"
+          ]
+        },
+        {
+          "problem_type": "断货风险问题",
+          "actions": [
+            "计算预计断货时间",
+            "对比供应商预计到货时间",
+            "若预计断货早于到货，创建加急补货或调拨任务",
+            "向采购负责人发送断货风险提醒"
+          ]
+        },
+        {
+          "problem_type": "临期风险问题",
+          "actions": [
+            "将临期商品优先上架销售",
+            "调整至高曝光陈列区",
+            "与早餐区、促销区、组合商品进行联动销售",
+            "必要时创建折扣清理或临期处理任务"
+          ]
+        },
+        {
+          "problem_type": "需求激增问题",
+          "actions": [
+            "根据天气、节假日、促销、客流变化提升备货量",
+            "将高需求商品前置到端架、冷柜或入口区域",
+            "提醒采购负责人提前补货",
+            "持续跟踪未来 48 小时销量变化"
+          ]
+        },
+        {
+          "problem_type": "异常损耗问题",
+          "actions": [
+            "创建二次盘点任务",
+            "核查收货、上架、报损、退货记录",
+            "对比系统库存与实物库存",
+            "若差异持续存在，升级为人工核查任务"
+          ]
+        },
+        {
+          "problem_type": "滞销积压问题",
+          "actions": [
+            "降低后续采购建议量",
+            "调整陈列位置",
+            "建议组合促销或折扣清理",
+            "对长期低动销 SKU 输出淘汰或缩减采购建议"
+          ]
+        }
+      ],
+      "tool_name": "execute_inventory_resolution",
+      "tool_call": {
+        "tool": "execute_inventory_resolution",
+        "params": {
+          "store_id": "<门店ID>",
+          "manager_id": "<店长ID>",
+          "risk_items": "<Step 2 输出的风险列表>",
+          "fix_type": "<补货|调拨|临期处理|盘点|促销|供应商跟进|滞销清理>",
+          "confirm_required": true,
+          "task_channel": "huosu_chat",
+          "task_generation_rules": {
+            "create_task_for_levels": [
+              "P0",
+              "P1"
+            ],
+            "mark_observation_for_levels": [
+              "P2",
+              "P3"
+            ],
+            "allow_manager_edit": true,
+            "allow_batch_dispatch": true
+          },
+          "task_detail": {
+            "task_source": "inventory_warning_skill",
+            "risk_level": "<P0|P1|P2|P3>",
+            "risk_score": "<风险分>",
+            "sku_id": "<SKU ID>",
+            "sku_name": "<商品名称>",
+            "trigger_reason": "<触发原因>",
+            "evidence": "<关键证据>",
+            "action_plan": "<处理方案>",
+            "owner": "<负责人>",
+            "deadline": "<截止时间>"
+          }
+        }
+      },
+      "key_outputs": [
+        "自然语言库存预警日报",
+        "火速任务卡片",
+        "补货任务",
+        "调拨任务",
+        "临期处理任务",
+        "盘点任务",
+        "促销清理任务",
+        "供应商跟进任务",
+        "待店长确认的任务列表"
+      ],
+      "task_detail_schema_note": "task_detail 为单条任务卡片模板；risk_items 多条时由宿主生成 task_details 数组或调用批量创建接口。"
+    },
+    {
+      "step": "### Step 4：验证结果",
+      "description": "任务执行完成后进行结果验证，确认库存风险是否已被解决，并判断是否需要复发预警或人工升级处理。",
+      "actions": [
+        "检查任务是否完成",
+        "检查库存是否恢复到安全库存线以上",
+        "检查可售天数是否恢复到安全范围",
+        "检查临期商品是否完成处理",
+        "检查库存差异是否修正",
+        "检查促销或调拨动作是否生效",
+        "检查销量是否恢复稳定",
+        "持续监控 48 小时，确认风险无复发",
+        "将任务结果回流至规则和模型系统，用于优化阈值和预警准确率"
+      ],
+      "tool_name": "verify_inventory_resolution",
+      "tool_call": {
+        "tool": "verify_inventory_resolution",
+        "params": {
+          "store_id": "<门店ID>",
+          "task_ids": [
+            "<任务ID_1>",
+            "<任务ID_2>"
+          ],
+          "checks": [
+            "task_completed",
+            "stock_recovered",
+            "sellable_days_safe",
+            "near_expiry_handled",
+            "inventory_difference_fixed",
+            "promotion_effective",
+            "transfer_completed",
+            "sales_stability",
+            "risk_no_recurrence",
+            "feedback_updated"
+          ],
+          "monitor_hours": 48
+        }
+      },
+      "validation_standard": [
+        "店长已收到自然语言库存预警日报",
+        "P0 / P1 风险已生成火速任务卡片",
+        "任务卡片包含风险等级、风险分、触发原因、关键证据、处理方案、负责人、截止时间",
+        "店长确认后任务已成功派发",
+        "负责人完成对应补货、调拨、临期处理、盘点或促销动作",
+        "库存状态恢复到安全库存线以上",
+        "临期商品已完成处理或进入促销清理流程",
+        "库存差异已修正或升级为人工核查",
+        "48 小时内风险无复发",
+        "任务结果已回流至规则和模型系统"
+      ],
+      "checks_validation_note": "params.checks 枚举应与 Markdown 中验证标准逐条可对应；宿主扩展检查项时须在日报或任务元数据中登记。"
+    }
+  ],
+  "exception_handling": [
+    {
+      "异常场景": "无法获取库存数据",
+      "处理方式": "标记为数据异常，创建人工盘点任务"
+    },
+    {
+      "异常场景": "销售数据同步延迟",
+      "处理方式": "使用最近一次成功同步数据，并在日报中提示数据时间"
+    },
+    {
+      "异常场景": "商品批次数据缺失",
+      "处理方式": "降级为普通库存预警，不执行临期判断"
+    },
+    {
+      "异常场景": "采购单数据缺失",
+      "处理方式": "使用供应商默认到货周期进行断货风险估算"
+    },
+    {
+      "异常场景": "天气 API 失败",
+      "处理方式": "使用默认需求系数，不影响基础库存判断"
+    },
+    {
+      "异常场景": "节假日 API 失败",
+      "处理方式": "使用普通工作日需求系数"
+    },
+    {
+      "异常场景": "客流数据缺失",
+      "处理方式": "不参与需求增长判断，仅使用销售趋势"
+    },
+    {
+      "异常场景": "促销数据缺失",
+      "处理方式": "不计算促销需求增量，仅使用历史销量预测"
+    },
+    {
+      "异常场景": "负责人为空",
+      "处理方式": "默认派发给店长，由店长手动指定负责人"
+    },
+    {
+      "异常场景": "任务派发失败",
+      "处理方式": "保存为待办草稿，并通知店长手动处理"
+    },
+    {
+      "异常场景": "风险置信度低于阈值",
+      "处理方式": "不自动创建任务，仅在日报中标记为观察项"
+    },
+    {
+      "异常场景": "同一 SKU 重复触发预警",
+      "处理方式": "合并为同一风险项，避免重复派发任务"
+    },
+    {
+      "异常场景": "任务完成后风险仍复发",
+      "处理方式": "升级为二次预警，并建议人工介入"
+    },
+    {
+      "异常场景": "诊断结果冲突",
+      "处理方式": "标记为需要人工确认，不自动生成执行任务"
+    },
+    {
+      "异常场景": "库存或上游接口超时",
+      "处理方式": "退避重试；超过上限则记入异常并在日报标注「数据可能不完整」"
+    },
+    {
+      "异常场景": "接口限流（如 HTTP 429）",
+      "处理方式": "降低并发、延长间隔后重试；仍失败则降级为当前可用数据源并记录"
+    }
+  ],
+  "completion_outputs": [
+    "库存风险分析报告",
+    "自然语言库存预警日报",
+    "风险 SKU 列表",
+    "风险根因分析",
+    "风险等级与风险分",
+    "匹配到的 SOP 或历史案例",
+    "处理方案",
+    "火速任务卡片",
+    "任务派发记录",
+    "任务完成验证结果",
+    "48 小时稳定性监控结果",
+    "规则与模型反馈记录"
+  ],
+  "documentation_source_of_truth": "当 Markdown（智能库存预警.md）与本 JSON 字段或默认值不一致时，以本文件为编排与对账真相源；更新流程应优先改 JSON，再同步正文。",
+  "completion_outputs_by_phase": {
+    "分析与结论": [
+      "库存风险分析报告",
+      "自然语言库存预警日报",
+      "风险 SKU 列表",
+      "风险根因分析",
+      "风险等级与风险分",
+      "匹配到的 SOP 或历史案例",
+      "处理方案"
+    ],
+    "任务与派发": [
+      "火速任务卡片",
+      "任务派发记录"
+    ],
+    "验证与回流": [
+      "任务完成验证结果",
+      "48 小时稳定性监控结果",
+      "规则与模型反馈记录"
+    ]
+  },
+  "verify_checks_catalog": [
+    {
+      "check": "task_completed",
+      "meaning": "关联业务任务在任务系统中为已完成（或宿主定义的终态）"
+    },
+    {
+      "check": "stock_recovered",
+      "meaning": "库存水平已回到策略要求的安全线以上"
+    },
+    {
+      "check": "sellable_days_safe",
+      "meaning": "可售天数处于策略安全区间"
+    },
+    {
+      "check": "near_expiry_handled",
+      "meaning": "临期 SKU 已处理或已进入清理流程"
+    },
+    {
+      "check": "inventory_difference_fixed",
+      "meaning": "账实差异已闭环或已升级人工核查"
+    },
+    {
+      "check": "promotion_effective",
+      "meaning": "已下发的促销动作已生效（可度量）"
+    },
+    {
+      "check": "transfer_completed",
+      "meaning": "调拨指令已执行完毕"
+    },
+    {
+      "check": "sales_stability",
+      "meaning": "销量波动回落至正常区间（由宿主定义基线）"
+    },
+    {
+      "check": "risk_no_recurrence",
+      "meaning": "监控窗口内未再触发同级风险"
+    },
+    {
+      "check": "feedback_updated",
+      "meaning": "验证结果已写入规则/模型反馈"
+    }
+  ],
+  "terminology": [
+    {
+      "term": "火速任务",
+      "definition": "下发至店长或责任人的可执行待办，渠道由宿主实现。"
+    },
+    {
+      "term": "诊断分类表置信度要求",
+      "definition": "采纳某根因标签时模型或规则输出需达到的下限。"
+    },
+    {
+      "term": "confidence_threshold",
+      "definition": "是否建议自动创建任务的门控（0～1），与诊断分类置信度含义不同。"
+    }
+  ]
+}
